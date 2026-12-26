@@ -1,0 +1,28 @@
+# Dependencies and generated build output
+**/node_modules/
+**/dist/
+**/dist-ssr/
+**/.vite/
+build/
+release/
+out/
+
+# Local configuration and secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python runtime and packaging artifacts
+**/__pycache__/
+*.py[cod]
+**/.venv/
+**/venv/
+
+# Logs and local OS metadata
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Unrelated test artifact, not used by GestureLink
+/backend/src/test.jpeg
