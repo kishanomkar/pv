@@ -46,26 +46,12 @@ describe("gesture camera desktop bridge", () => {
     );
   });
 
-  it("keeps using the local HTTP API in a regular browser", async () => {
+  it("does not use the local Python agent from a regular browser", async () => {
     vi.stubGlobal("window", { gestureLink: { isDesktop: false } });
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ status: "starting" }),
-    });
-    vi.stubGlobal("fetch", fetchMock);
 
-    await startGestureCamera("workspace-1", "session-1");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:8001/camera/start",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          workspaceId: "workspace-1",
-          sessionId: "session-1",
-        }),
-      })
-    );
+    await expect(
+      startGestureCamera("workspace-1", "session-1")
+    ).rejects.toThrow("available only in the desktop app");
   });
 });
 

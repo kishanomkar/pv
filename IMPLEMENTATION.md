@@ -97,6 +97,16 @@ Build the Windows companion from `cv-service` using a virtual environment and
 - Documented Atlas setup, Blueprint configuration, smoke tests, and free-tier
   sleep/Socket.IO limitations in the README.
 
+## Phase D6 — Browser-Native Gesture Detection
+
+- Replaced the browser's localhost Python-service polling with MediaPipe hand
+  detection in the browser. The existing Electron camera-agent bridge remains
+  available for desktop builds.
+- Requests camera permission upon opening a workspace, shows a local preview,
+  and stops the stream when leaving the workspace.
+- Serves the hand model and MediaPipe WASM runtime from the frontend build.
+  Camera frames are processed locally and are not uploaded.
+
 ## Test Commands
 
 Run from the project root:

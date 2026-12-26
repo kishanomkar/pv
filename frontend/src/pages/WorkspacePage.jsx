@@ -205,6 +205,13 @@ const WorkspacePage = () => {
       return undefined;
     }
 
+    const desktopBridge = typeof window === "undefined"
+      ? null
+      : window.gestureLink;
+    if (!desktopBridge?.isDesktop) {
+      return undefined;
+    }
+
     const sessionId = crypto.randomUUID();
     let cancelled = false;
     let cameraSessionStarted = false;

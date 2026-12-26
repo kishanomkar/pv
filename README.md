@@ -147,3 +147,12 @@ The backend Blueprint currently uses Render's free web-service plan, which can
 sleep when idle. The first request after idle can be delayed, and real-time
 Socket.IO sessions can disconnect while it sleeps. An always-on plan may incur
 charges; do not upgrade without reviewing Render pricing.
+
+## Phase D6 — Browser Camera Gestures
+
+The web app runs hand detection in each user's browser with MediaPipe. When a
+workspace opens, the browser requests camera permission; the preview and video
+processing stay on that device. Only the detected gesture is used by the app.
+No Python service or command is required for Vercel users. Camera access needs
+HTTPS (or localhost) and the user's permission. The MediaPipe model and WASM
+runtime are served as part of the frontend build.

@@ -1,12 +1,19 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  cameraErrorMessage,
+  createBrowserGestureSession,
+} from "../services/browserGestureDetector";
 
 const GestureStatus = ({ onGestureChange, onServiceStateChange }) => {
   const [gesture, setGesture] = useState("CONNECTING...");
   const [serviceMessage, setServiceMessage] = useState("");
+  const videoRef = useRef(null);
 
   useEffect(() => {
     let active = true;
+    let session;
+    let animationFrameId;
     const desktopBridge = typeof window === "undefined"
       ? null
       : window.gestureLink;
@@ -66,35 +73,67 @@ const GestureStatus = ({ onGestureChange, onServiceStateChange }) => {
       };
     }
 
-    const pollGesture = async () => {
-      try {
-        const response = await fetch(
-          "http://127.0.0.1:8001/gesture"
-        );
+    onServiceStateChange?.("connecting");
 
-        if (!response.ok) {
-          throw new Error("Gesture service unavailable");
+    const startBrowserCamera = async () => {
+      try {
+        session = await createBrowserGestureSession(videoRef.current);
+        if (!active) {
+          session.stop();
+          return;
         }
 
-        const data = await response.json();
-        applyGestureState(data);
+        onServiceStateChange?.("connected");
+        let lastDetectionAt = 0;
+        const detectFrame = (timestamp) => {
+          if (!active) {
+            return;
+          }
+
+          if (timestamp - lastDetectionAt >= 100) {
+            lastDetectionAt = timestamp;
+            try {
+              const nextGesture = session.detect(timestamp);
+              setGesture(nextGesture);
+              onGestureChange?.(nextGesture);
+            } catch (error) {
+              active = false;
+              session.stop();
+              setGesture("CAMERA DETECTION ERROR");
+              setServiceMessage(cameraErrorMessage(error));
+              onGestureChange?.("NO HAND");
+              onServiceStateChange?.("error", cameraErrorMessage(error));
+              return;
+            }
+          }
+
+          animationFrameId = requestAnimationFrame(detectFrame);
+        };
+        animationFrameId = requestAnimationFrame(detectFrame);
       } catch (error) {
-        reportOffline(
-          new Error(
-            `Gesture API is unreachable. Start the CV service with python camera.py.${error?.message ? ` ${error.message}` : ""}`
-          )
-        );
+        if (!active) {
+          return;
+        }
+
+        const message = cameraErrorMessage(error);
+        setGesture("CAMERA UNAVAILABLE");
+        setServiceMessage(message);
+        onGestureChange?.("NO HAND");
+        onServiceStateChange?.("offline", message);
       }
     };
 
-    pollGesture();
-    const intervalId = setInterval(pollGesture, 500);
+    startBrowserCamera();
 
     return () => {
       active = false;
-      clearInterval(intervalId);
+      cancelAnimationFrame(animationFrameId);
+      session?.stop();
     };
   }, [onGestureChange, onServiceStateChange]);
+
+  const isDesktop = typeof window !== "undefined" &&
+    Boolean(window.gestureLink?.isDesktop);
 
   return (
     <section
@@ -109,6 +148,28 @@ const GestureStatus = ({ onGestureChange, onServiceStateChange }) => {
       <p>
         Detected gesture: <strong>{gesture}</strong>
       </p>
+      {!isDesktop && (
+        <>
+          <video
+            ref={videoRef}
+            autoPlay
+            muted
+            playsInline
+            aria-label="Local camera preview"
+            style={{
+              display: "block",
+              width: "100%",
+              maxWidth: 320,
+              aspectRatio: "4 / 3",
+              objectFit: "cover",
+              transform: "scaleX(-1)",
+              background: "#111827",
+              borderRadius: 8,
+            }}
+          />
+          <small>Your camera video is processed on this device.</small>
+        </>
+      )}
       {serviceMessage && (
         <p role="alert" style={{ color: "#b91c1c" }}>
           {serviceMessage}

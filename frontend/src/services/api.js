@@ -24,9 +24,6 @@ export const normalizeApiBaseUrl = (value) => {
 export const API_BASE_URL = normalizeApiBaseUrl(
   import.meta.env.VITE_API_URL || "http://localhost:5000/api"
 );
-const GESTURE_SERVICE_URL = "http://127.0.0.1:8001";
-
-
 const apiRequest = async (endpoint, options = {}) => {
   const token = localStorage.getItem("gesturelink_token");
 
@@ -65,29 +62,15 @@ const gestureCameraRequest = async (action, workspaceId, sessionId) => {
     ? null
     : window.gestureLink;
 
-  if (desktopBridge?.isDesktop) {
-    return action === "start"
-      ? desktopBridge.startCamera(workspaceId, sessionId)
-      : desktopBridge.stopCamera(workspaceId, sessionId);
+  if (!desktopBridge?.isDesktop) {
+    throw new Error(
+      "Camera agent controls are available only in the desktop app."
+    );
   }
 
-  const response = await fetch(
-    `${GESTURE_SERVICE_URL}/camera/${action}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ workspaceId, sessionId }),
-    }
-  );
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || `Could not ${action} the camera.`);
-  }
-
-  return data;
+  return action === "start"
+    ? desktopBridge.startCamera(workspaceId, sessionId)
+    : desktopBridge.stopCamera(workspaceId, sessionId);
 };
 
 export const startGestureCamera = (workspaceId, sessionId) =>
