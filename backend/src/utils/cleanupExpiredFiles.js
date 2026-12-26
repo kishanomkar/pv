@@ -48,9 +48,10 @@ const startExpiredFileCleanup = () => {
   cleanupExpiredFiles();
 
   // Then check every minute.
-  cron.schedule("* * * * *", cleanupExpiredFiles);
+  const cleanupTask = cron.schedule("* * * * *", cleanupExpiredFiles);
 
   console.log("Expired-file cleanup scheduler started.");
+  return cleanupTask;
 };
 
 module.exports = { startExpiredFileCleanup };

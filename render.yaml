@@ -1,0 +1,43 @@
+projects:
+  - name: GestureLink
+    environments:
+      - name: production
+        services:
+          - type: web
+            name: gesturelink-api
+            runtime: node
+            plan: free
+            rootDir: backend
+            buildCommand: npm ci
+            startCommand: npm start
+            healthCheckPath: /health/ready
+            autoDeployTrigger: commit
+            envVars:
+              - key: NODE_ENV
+                value: production
+              - key: JWT_SECRET
+                generateValue: true
+              - key: MONGO_URI
+                sync: false
+              - key: CLIENT_URL
+                sync: false
+              - key: IMAGEKIT_PUBLIC_KEY
+                sync: false
+              - key: IMAGEKIT_PRIVATE_KEY
+                sync: false
+              - key: IMAGEKIT_URL_ENDPOINT
+                sync: false
+
+          - type: web
+            name: gesturelink-web
+            runtime: static
+            rootDir: frontend
+            buildCommand: npm ci && npm run build
+            staticPublishPath: ./dist
+            routes:
+              - type: rewrite
+                source: /*
+                destination: /index.html
+            envVars:
+              - key: VITE_API_URL
+                sync: false

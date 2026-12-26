@@ -1,5 +1,8 @@
 import unittest
+import tempfile
 from types import SimpleNamespace
+from pathlib import Path
+from unittest.mock import patch
 
 import camera
 
@@ -56,8 +59,22 @@ class GestureClassifierTests(unittest.TestCase):
         response = camera.app.test_client().get("/health")
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["service"], "gesturelink-cv")
         self.assertEqual(response.json["status"], "running")
         self.assertIsNone(response.json["error"])
+
+    def test_model_path_uses_pyinstaller_bundle_directory(self):
+        with tempfile.TemporaryDirectory() as bundle_directory:
+            with patch.object(
+                camera.sys,
+                "_MEIPASS",
+                bundle_directory,
+                create=True,
+            ):
+                self.assertEqual(
+                    camera.get_model_path(),
+                    Path(bundle_directory) / "hand_landmarker.task",
+                )
 
     def test_workspace_start_and_stop_control_camera_request(self):
         camera.active_camera_sessions.clear()

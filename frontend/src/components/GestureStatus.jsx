@@ -7,6 +7,64 @@ const GestureStatus = ({ onGestureChange, onServiceStateChange }) => {
 
   useEffect(() => {
     let active = true;
+    const desktopBridge = typeof window === "undefined"
+      ? null
+      : window.gestureLink;
+
+    const applyGestureState = (data) => {
+      if (!active) {
+        return;
+      }
+
+      const nextGesture = data?.gesture || "NO HAND";
+      const serviceState = data?.status === "running"
+        ? "connected"
+        : data?.status === "error"
+          ? "error"
+          : data?.status === "offline"
+            ? "offline"
+            : "connecting";
+
+      setGesture(
+        serviceState === "error"
+          ? "CAMERA SERVICE ERROR"
+          : serviceState === "offline"
+            ? "CAMERA SERVICE OFFLINE"
+            : serviceState === "connecting"
+              ? "CONNECTING..."
+              : nextGesture
+      );
+      setServiceMessage(data?.error || "");
+      onGestureChange?.(nextGesture);
+      onServiceStateChange?.(serviceState, data?.error);
+    };
+
+    const reportOffline = (error) => {
+      if (!active) {
+        return;
+      }
+
+      const errorMessage = error?.message ||
+        "The local camera agent is unavailable.";
+      setGesture("CAMERA SERVICE OFFLINE");
+      setServiceMessage(errorMessage);
+      onGestureChange?.("CAMERA SERVICE OFFLINE");
+      onServiceStateChange?.("offline", errorMessage);
+    };
+
+    if (desktopBridge?.isDesktop) {
+      const unsubscribe = desktopBridge.onGestureUpdate(
+        applyGestureState
+      );
+      desktopBridge.getGestureState()
+        .then(applyGestureState)
+        .catch(reportOffline);
+
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
 
     const pollGesture = async () => {
       try {
@@ -19,36 +77,13 @@ const GestureStatus = ({ onGestureChange, onServiceStateChange }) => {
         }
 
         const data = await response.json();
-
-        if (active) {
-          const nextGesture = data.gesture || "NO HAND";
-          const serviceState = data.status === "running"
-            ? "connected"
-            : data.status === "error"
-              ? "error"
-              : "connecting";
-
-          setGesture(
-            serviceState === "error"
-              ? "CAMERA SERVICE ERROR"
-              : serviceState === "connecting"
-                ? "CONNECTING..."
-                : nextGesture
-          );
-          setServiceMessage(data.error || "");
-          onGestureChange?.(nextGesture);
-          onServiceStateChange?.(serviceState, data.error);
-        }
-      } catch {
-        if (active) {
-          setGesture("CAMERA SERVICE OFFLINE");
-          setServiceMessage("Start the CV service with python camera.py.");
-          onGestureChange?.("CAMERA SERVICE OFFLINE");
-          onServiceStateChange?.(
-            "offline",
-            "Gesture API is unreachable. Start the CV service with python camera.py."
-          );
-        }
+        applyGestureState(data);
+      } catch (error) {
+        reportOffline(
+          new Error(
+            `Gesture API is unreachable. Start the CV service with python camera.py.${error?.message ? ` ${error.message}` : ""}`
+          )
+        );
       }
     };
 

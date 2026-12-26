@@ -4,6 +4,7 @@ import mediapipe as mp
 import time
 import threading
 import re
+import sys
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from pathlib import Path
@@ -32,6 +33,7 @@ service_error = None
 camera_start_event = threading.Event()
 camera_lock = threading.Lock()
 active_camera_sessions = {}
+HEADLESS_MODE = "--headless" in sys.argv
 
 
 def is_local_frontend_request():
@@ -116,10 +118,20 @@ def get_gesture():
 @app.get("/health")
 def health():
     return jsonify({
+        "service": "gesturelink-cv",
         "status": service_status,
         "gesture": current_gesture,
         "error": service_error,
     })
+
+
+def get_model_path():
+    bundle_directory = Path(
+        getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)
+    )
+    return bundle_directory / "hand_landmarker.task"
+
+
 # Standard MediaPipe hand landmark connections.
 CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4),
@@ -176,7 +188,7 @@ def capture_camera():
     if not camera_start_event.is_set():
         return
 
-    model_path = Path(__file__).parent / "hand_landmarker.task"
+    model_path = get_model_path()
 
     if not model_path.exists():
         service_status = "error"
@@ -226,7 +238,8 @@ def capture_camera():
         with vision.HandLandmarker.create_from_options(options) as landmarker:
             print("GestureLink gesture recognition started.")
             print("Try OPEN HAND, FIST, and POINT.")
-            print("Press Q to quit.")
+            if not HEADLESS_MODE:
+                print("Press Q to quit.")
 
             service_status = "running"
             service_error = None
@@ -337,13 +350,14 @@ def capture_camera():
 
                 current_gesture = gesture
 
-                cv2.imshow("GestureLink - Gesture Recognition", frame)
+                if not HEADLESS_MODE:
+                    cv2.imshow("GestureLink - Gesture Recognition", frame)
 
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    with camera_lock:
-                        active_camera_sessions.clear()
-                        camera_start_event.clear()
-                    break
+                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                        with camera_lock:
+                            active_camera_sessions.clear()
+                            camera_start_event.clear()
+                        break
 
     except Exception as error:
         service_status = "error"
@@ -352,7 +366,8 @@ def capture_camera():
 
     finally:
         camera.release()
-        cv2.destroyAllWindows()
+        if not HEADLESS_MODE:
+            cv2.destroyAllWindows()
         current_gesture = "NO HAND"
         if service_status != "error":
             service_status = "idle"
@@ -377,6 +392,15 @@ def camera_worker():
 
 
 def main():
+    if "--check-bundle" in sys.argv:
+        model_path = get_model_path()
+        if not model_path.is_file():
+            raise FileNotFoundError(
+                f"Bundled MediaPipe model not found: {model_path}"
+            )
+        print(f"GestureLink camera bundle is ready: {model_path}")
+        return
+
     threading.Thread(
         target=lambda: app.run(
             host="127.0.0.1",

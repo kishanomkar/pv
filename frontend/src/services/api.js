@@ -1,12 +1,39 @@
-const API_URL = import.meta.env.VITE_API_URL;
+export const normalizeApiBaseUrl = (value) => {
+  const configuredUrl = value.trim();
+  const normalizedUrl = /^[A-Za-z][A-Za-z\d+.-]*:\/\//.test(configuredUrl)
+    ? configuredUrl
+    : `https://${configuredUrl}`;
+  const parsedUrl = new URL(normalizedUrl);
+
+  if (
+    !["http:", "https:"].includes(parsedUrl.protocol) ||
+    parsedUrl.username ||
+    parsedUrl.password ||
+    parsedUrl.search ||
+    parsedUrl.hash
+  ) {
+    throw new Error("VITE_API_URL must be an HTTP(S) backend URL.");
+  }
+
+  const apiPath = parsedUrl.pathname.replace(/\/+$/, "");
+  return `${parsedUrl.origin}${
+    apiPath.endsWith("/api") ? apiPath : `${apiPath}/api`
+  }`;
+};
+
+export const API_BASE_URL = normalizeApiBaseUrl(
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+);
 const GESTURE_SERVICE_URL = "http://127.0.0.1:8001";
 
 
 const apiRequest = async (endpoint, options = {}) => {
   const token = localStorage.getItem("gesturelink_token");
 
+  const isFormData = typeof FormData !== "undefined" &&
+    options.body instanceof FormData;
   const headers = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...options.headers,
   };
 
@@ -15,7 +42,7 @@ const apiRequest = async (endpoint, options = {}) => {
   }
 
   const response = await fetch(
-    `${API_URL}${endpoint}`,
+    `${API_BASE_URL}${endpoint}`,
     {
       ...options,
       headers,
@@ -34,6 +61,16 @@ const apiRequest = async (endpoint, options = {}) => {
 };
 
 const gestureCameraRequest = async (action, workspaceId, sessionId) => {
+  const desktopBridge = typeof window === "undefined"
+    ? null
+    : window.gestureLink;
+
+  if (desktopBridge?.isDesktop) {
+    return action === "start"
+      ? desktopBridge.startCamera(workspaceId, sessionId)
+      : desktopBridge.stopCamera(workspaceId, sessionId);
+  }
+
   const response = await fetch(
     `${GESTURE_SERVICE_URL}/camera/${action}`,
     {
@@ -130,43 +167,7 @@ export const getWorkspace = async (id) => {
 
 
 export const getMyWorkspaces = async () => {
-
-  const token =
-    localStorage.getItem(
-      "gesturelink_token"
-    );
-
-
-  const response =
-    await fetch(
-      "http://localhost:5000/api/workspaces/my",
-      {
-        method: "GET",
-
-        headers: {
-          Authorization:
-            `Bearer ${token}`,
-        },
-      }
-    );
-
-
-  const data =
-    await response.json();
-
-
-  if (!response.ok) {
-
-    throw new Error(
-      data.message ||
-      "Failed to load workspaces"
-    );
-
-  }
-
-
-  return data;
-
+  return apiRequest("/workspaces/my");
 };
 
 export const leaveWorkspace = async (id) => {
@@ -180,9 +181,7 @@ export const leaveWorkspace = async (id) => {
 
 
 export const uploadFile = async (workspaceId, selectedFile) => {
-  const token = localStorage.getItem("gesturelink_token");
-
-  if (!token) {
+  if (!localStorage.getItem("gesturelink_token")) {
     throw new Error("Please log in again.");
   }
 
@@ -190,26 +189,10 @@ export const uploadFile = async (workspaceId, selectedFile) => {
   formData.append("workspaceId", workspaceId);
   formData.append("file", selectedFile);
 
-  const response = await fetch(
-    "http://localhost:5000/api/files/upload",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
-    }
-  );
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      data.message || "File upload failed."
-    );
-  }
-
-  return data;
+  return apiRequest("/files/upload", {
+    method: "POST",
+    body: formData,
+  });
 };
 
 
@@ -217,28 +200,13 @@ export const uploadFile = async (workspaceId, selectedFile) => {
 // File Related APIs
 
 export const getWorkspaceFiles = async (workspaceId) => {
-  const token = localStorage.getItem("gesturelink_token");
-
-  if (!token) {
+  if (!localStorage.getItem("gesturelink_token")) {
     throw new Error("Please log in again.");
   }
 
-  const response = await fetch(
-    `http://localhost:5000/api/files/workspace/${workspaceId}`,
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
+  const data = await apiRequest(
+    `/files/workspace/${encodeURIComponent(workspaceId)}`
   );
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.message || "Failed to fetch files.");
-  }
-
   return data.files;
 };
 
@@ -251,7 +219,7 @@ export const downloadSharedFile = async (fileId, originalName) => {
   }
 
   const response = await fetch(
-    `http://localhost:5000/api/files/${encodeURIComponent(fileId)}/download`,
+    `${API_BASE_URL}/files/${encodeURIComponent(fileId)}/download`,
     {
       headers: {
         Authorization: `Bearer ${token}`,

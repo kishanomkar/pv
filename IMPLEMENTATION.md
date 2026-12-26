@@ -35,10 +35,67 @@ waits without opening the webcam until an authorized workspace loads; it
 releases the camera when the workspace closes. Check
 `http://127.0.0.1:8001/health` for CV service state.
 
-The CV API must run on each computer that uses its own webcam. A regular
-browser cannot start a native Python process; package the agent with a desktop
-app or install it as a per-user startup app for production use. Do not expose
-the camera API publicly.
+Browser-only use requires the CV API to run on each computer using its own
+webcam because browsers cannot start native Python processes. The Electron
+desktop app manages its local camera companion. Do not expose the camera API
+publicly.
+
+## Phase D2 — Electron Shell
+
+The root `package.json` provides Electron/Vite development and built-UI
+preview scripts. Run `npm install` at the project root once, then use
+`npm run desktop:dev` when the local web/backend services are already running,
+or `npm run dev` to start Vite and Electron together (the latter does not start
+the backend or CV service). `npm run desktop:preview` builds the React UI and
+opens it via the secure `app://gesturelink/` protocol.
+
+The Electron window uses context isolation, a sandboxed renderer, no Node.js
+integration, a limited preload API, navigation restrictions, and a CSP.
+Camera-process packaging/lifecycle and production cloud origins are not part
+of D2; they remain for D3/D4.
+
+## Phase D3 — Local Camera Companion
+
+- Electron starts the camera agent on first workspace camera request and
+  routes start/stop requests through IPC rather than exposing the Python API
+  to the packaged renderer.
+- Gesture and camera status changes are polled by the Electron main process
+  and forwarded as preload events.
+- The Electron process stops only an agent it launched; a pre-existing
+  browser-development service is reused without taking ownership.
+- `camera.py --headless` captures gestures without opening an OpenCV window.
+- PyInstaller includes the MediaPipe model and its runtime files in
+  `cv-service\dist\gesturelink-cv.exe`. The later installer phase must include
+  this executable under `resources\cv-service`.
+
+Build the Windows companion from `cv-service` using a virtual environment and
+`python -m pip install -r build-requirements.txt`, then run
+`.\build-agent.ps1`. Electron development uses `python` from `PATH`, or the
+`GESTURELINK_PYTHON` environment variable when set.
+
+## Phase D4 — Production URLs and Readiness
+
+- Centralized HTTP requests under `VITE_API_URL` and derived the Socket.IO
+  origin from the same backend URL.
+- Added build-time URL metadata so Electron's production CSP permits only the
+  configured API and socket endpoints. Packaged builds require HTTPS.
+- Backend Express and Socket.IO CORS share a validated comma-separated
+  `CLIENT_URL` allowlist. Production configuration requires HTTPS origins
+  (plus the exact `app://gesturelink` desktop origin when applicable).
+- Backend startup now waits for a successful MongoDB connection before
+  listening, and exposes liveness/readiness health routes.
+- Added secret-free backend and frontend `.env.example` templates.
+
+## Phase D5 — Render Blueprint
+
+- Added a root `render.yaml` for the `GestureLink` Render project, backend API,
+  and static frontend, including health checks, SPA fallback routing, generated
+  JWT signing secret, and dashboard prompts for database, ImageKit, and
+  deployment-origin settings.
+- Normalized bare Render hosts to HTTPS in API URL, Electron CSP, and backend
+  CORS configuration. Production CORS explicitly includes the desktop origin.
+- Documented Atlas setup, Blueprint configuration, smoke tests, and free-tier
+  sleep/Socket.IO limitations in the README.
 
 ## Test Commands
 

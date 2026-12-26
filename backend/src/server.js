@@ -1,10 +1,16 @@
 const dotenv = require("dotenv");
+dotenv.config();
+
 const express = require("express");
 const http = require("http");
 const cors = require("cors");
-
+const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
+const {
+  createCorsOrigin,
+  parseClientOrigins,
+} = require("./config/clientOrigins");
 
 const authRoutes = require("./routes/authRoutes");
 const workspaceRoutes = require("./routes/workspaceRoutes");
@@ -20,8 +26,9 @@ const {
   isFileShareable,
 } = require("./utils/gestureShareValidation");
 
-
-dotenv.config();
+const PORT = Number(process.env.PORT || 5000);
+const CLIENT_ORIGINS = parseClientOrigins();
+const corsOrigin = createCorsOrigin(CLIENT_ORIGINS);
 
 const app = express();
 
@@ -33,7 +40,7 @@ const server = http.createServer(app);
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL,
+    origin: corsOrigin,
     credentials: true,
   })
 );
@@ -41,16 +48,20 @@ app.use(
 app.use(express.json());
 
 // -------------------------
-// Database
-// -------------------------
-
-connectDB();
-
-startExpiredFileCleanup();
-
-// -------------------------
 // Routes
 // -------------------------
+
+app.get("/health/live", (_req, res) => {
+  res.json({ status: "live" });
+});
+
+app.get("/health/ready", (_req, res) => {
+  const databaseReady = mongoose.connection.readyState === 1;
+  res.status(databaseReady ? 200 : 503).json({
+    status: databaseReady ? "ready" : "not_ready",
+    database: databaseReady ? "connected" : "disconnected",
+  });
+});
 
 app.get("/", (req, res) => {
   res.json({
@@ -70,7 +81,7 @@ const { Server } = require("socket.io");
 
 const io = new Server(server, {
   cors: {
-    origin: process.env.CLIENT_URL,
+    origin: corsOrigin,
     methods: ["GET", "POST"],
     credentials: true,
   },
@@ -382,8 +393,79 @@ socket.on("workspace:leave", ({ workspaceId }) => {
 // Start Server
 // -------------------------
 
-const PORT = process.env.PORT || 5000;
+let cleanupTask = null;
 
-server.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-});
+const startServer = async () => {
+  if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
+    throw new Error(`Invalid PORT value: ${process.env.PORT}`);
+  }
+
+  await connectDB();
+  cleanupTask = startExpiredFileCleanup();
+
+  await new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.removeListener("listening", onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.removeListener("error", onError);
+      resolve();
+    };
+
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(PORT, () => {
+      console.log(`GestureLink backend is ready on port ${PORT}`);
+    });
+  });
+
+  return server;
+};
+
+const stopServer = async () => {
+  if (cleanupTask) {
+    cleanupTask.stop();
+    cleanupTask = null;
+  }
+
+  if (server.listening) {
+    await new Promise((resolve) => {
+      io.close(resolve);
+    });
+  }
+
+  await mongoose.disconnect();
+};
+
+if (require.main === module) {
+  const shutdown = (signal) => {
+    console.log(`Received ${signal}; shutting down GestureLink backend.`);
+    stopServer().catch((error) => {
+      console.error("Backend shutdown failed:", error);
+      process.exitCode = 1;
+    });
+  };
+
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
+
+  startServer().catch(async (error) => {
+    console.error("Backend startup failed:", error);
+    try {
+      await stopServer();
+    } catch (shutdownError) {
+      console.error("Backend cleanup after startup failure failed:", shutdownError);
+    }
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {
+  app,
+  CLIENT_ORIGINS,
+  io,
+  server,
+  startServer,
+  stopServer,
+};
