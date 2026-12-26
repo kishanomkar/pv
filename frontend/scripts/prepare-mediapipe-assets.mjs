@@ -20,6 +20,14 @@ await mkdir(wasmDirectory, { recursive: true });
 
 await Promise.all([
   copyFile(
+    path.join(wasmSource, "vision_wasm_internal.js"),
+    path.join(wasmDirectory, "vision_wasm_internal.js")
+  ),
+  copyFile(
+    path.join(wasmSource, "vision_wasm_internal.wasm"),
+    path.join(wasmDirectory, "vision_wasm_internal.wasm")
+  ),
+  copyFile(
     path.join(wasmSource, "vision_wasm_module_internal.js"),
     path.join(wasmDirectory, "vision_wasm_module_internal.js")
   ),
